@@ -152,6 +152,8 @@ function Workspace({ token, user, onLogout }) {
   const [dashboard, setDashboard] = useState(null)
   const [customers, setCustomers] = useState([])
   const [tasks, setTasks] = useState([])
+  const [messages, setMessages] = useState([])
+  const [audit, setAudit] = useState([])
   const [search, setSearch] = useState('')
   const [segment, setSegment] = useState('')
   const [modal, setModal] = useState(null)
@@ -160,19 +162,26 @@ function Workspace({ token, user, onLogout }) {
   const load = useCallback(async () => {
     setLoadError('')
     try {
-      const [dash, customerData, taskData] = await Promise.all([
+      const auditPromise = ['Auditor', 'Administrator', 'Executive'].includes(user.role)
+        ? apiRequest(token, '/audit')
+        : Promise.resolve([])
+      const [dash, customerData, taskData, messageData, auditData] = await Promise.all([
         apiRequest(token, '/dashboard'),
         apiRequest(token, '/customers'),
         apiRequest(token, '/tasks'),
+        apiRequest(token, '/messages'),
+        auditPromise,
       ])
       setDashboard(dash)
       setCustomers(customerData)
       setTasks(taskData)
+      setMessages(messageData)
+      setAudit(auditData)
     } catch (error) {
       if (error.message === 'SESSION_EXPIRED') onLogout()
       else setLoadError(error.message)
     }
-  }, [token, onLogout])
+  }, [token, onLogout, user.role])
 
   useEffect(() => {
     const timer = setTimeout(() => { void load() }, 0)
@@ -216,8 +225,47 @@ function Workspace({ token, user, onLogout }) {
   }
 
   async function updateTaskStatus(taskId, status) {
+    const task = tasks.find((item) => item.id === taskId)
+    let reason = ''
+    let incidentNote = ''
+    let note = ''
+    if (status === 'Blocked') {
+      reason = window.prompt('Blocked reason (required)')
+      if (!reason?.trim()) return
+    }
+    if (status === 'Done' && task?.escalationLevel >= 3) {
+      incidentNote = window.prompt('Incident note required for Level 3 closure')
+      if (!incidentNote?.trim()) return
+    }
+    if (status !== 'To do') {
+      note = window.prompt('Add a task note? (optional)') || ''
+    }
     try {
-      await apiRequest(token, `/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify({ status }) })
+      await apiRequest(token, `/tasks/${taskId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, reason, incidentNote, note }),
+      })
+      await load()
+    } catch (error) {
+      alert(error.message)
+    }
+  }
+
+  async function escalateTask(taskId) {
+    try {
+      await apiRequest(token, `/tasks/${taskId}/escalate`, { method: 'POST' })
+      await load()
+    } catch (error) {
+      alert(error.message)
+    }
+  }
+
+  async function submitMessage(event) {
+    event.preventDefault()
+    const body = Object.fromEntries(new FormData(event.currentTarget))
+    try {
+      await apiRequest(token, '/messages', { method: 'POST', body: JSON.stringify(body) })
+      event.currentTarget.reset()
       await load()
     } catch (error) {
       alert(error.message)
@@ -233,7 +281,14 @@ function Workspace({ token, user, onLogout }) {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><img className="brand-mark" src="/dynamic-indutechno-seal.png" alt="Dynamic InduTechno Solutions seal" /><div><strong>DIS</strong><span>TCM</span></div></div>
-        <nav>{[['Dashboard', LayoutDashboard], ['Customers', Users], ['Tasks', CheckSquare], ['Messages', MessageSquare], ['Reports', BarChart3]].map(([label, Icon]) => <button key={label} className={page === label ? 'active' : ''} onClick={() => navigate(label)}><Icon size={18} /><span>{label}</span></button>)}</nav>
+        <nav>{[
+          ['Dashboard', LayoutDashboard],
+          ['Customers', Users],
+          ['Tasks', CheckSquare],
+          ['Messages', MessageSquare],
+          ['Reports', BarChart3],
+          ...(['Auditor', 'Administrator', 'Executive'].includes(user.role) ? [['Audit', ShieldCheck]] : []),
+        ].map(([label, Icon]) => <button key={label} className={page === label ? 'active' : ''} onClick={() => navigate(label)}><Icon size={18} /><span>{label}</span></button>)}</nav>
         <div className="sidebar-footer"><div className="avatar">SK</div><div><strong>{user.name}</strong><span>{user.role}</span></div><button onClick={onLogout} aria-label="Sign out"><LogOut size={17} /></button></div>
       </aside>
 
@@ -255,16 +310,18 @@ function Workspace({ token, user, onLogout }) {
               <Metric icon={Users} label="Customers" value={dashboard.customers} detail="Active records" color="green" />
             </section>
             <div className="dashboard-grid">
-              <section className="panel workload-panel"><div className="panel-heading"><div><h2>Team workload</h2><p>Tasks assigned this week</p></div><button>View report <ArrowUpRight size={14} /></button></div><Workload name="Sarah Kimani" count={8} percent={80} /><Workload name="David Otieno" count={6} percent={60} /><Workload name="Grace Wanjiru" count={5} percent={50} /></section>
+              <section className="panel workload-panel"><div className="panel-heading"><div><h2>Team workload</h2><p>Open tasks assigned by owner</p></div><button onClick={() => setPage('Reports')}>View report <ArrowUpRight size={14} /></button></div>{Object.entries(dashboard.workload || {}).map(([name, count]) => <Workload key={name} name={name} count={count} percent={Math.min(100, count * 10)} />)}</section>
               <section className="panel attention-panel"><div className="panel-heading"><div><h2>Needs attention</h2><p>Overdue and escalated tasks</p></div><span className="badge">{dashboard.escalatedTasks}</span></div>{tasks.filter((task) => task.escalationLevel > 0).map((task) => <div className="attention-row" key={task.id}><div className="attention-icon"><AlertTriangle size={16} /></div><div><strong>{task.title}</strong><span>{task.customerName} · {task.owner}</span></div><div className="level">L{task.escalationLevel}</div></div>)}</section>
             </div>
-            <section className="panel recent-panel"><div className="panel-heading"><div><h2>Recent tasks</h2><p>Latest work across the organisation</p></div><button onClick={() => setPage('Tasks')}>View all <ArrowUpRight size={14} /></button></div><TaskTable tasks={tasks.slice(0, 5)} onStatus={updateTaskStatus} /></section>
+            <section className="panel recent-panel"><div className="panel-heading"><div><h2>Recent tasks</h2><p>Latest work across the organisation</p></div><button onClick={() => setPage('Tasks')}>View all <ArrowUpRight size={14} /></button></div><TaskTable tasks={tasks.slice(0, 5)} onStatus={updateTaskStatus} onEscalate={escalateTask} /></section>
           </div>
         )}
 
         {page === 'Customers' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Directory</p><h1>Customers</h1></div><button className="primary" onClick={() => setModal('customer')}><Plus size={17} /> Add customer</button></div><div className="toolbar"><div className="table-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or phone" /></div><select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">All segments</option>{segments.map((item) => <option key={item}>{item}</option>)}</select></div><section className="panel table-panel"><CustomerTable customers={customers} /></section></div>}
-        {page === 'Tasks' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Operations</p><h1>Tasks</h1></div><button className="primary" onClick={() => setModal('task')}><Plus size={17} /> Create task</button></div><section className="panel table-panel"><TaskTable tasks={tasks} onStatus={updateTaskStatus} /></section></div>}
-        {['Messages', 'Reports'].includes(page) && <div className="content placeholder"><div className="placeholder-icon">{page === 'Messages' ? <MessageSquare /> : <BarChart3 />}</div><h1>{page}</h1><p>This module is ready for the next Phase 1 delivery.</p></div>}
+        {page === 'Tasks' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Operations</p><h1>Tasks</h1></div><button className="primary" onClick={() => setModal('task')}><Plus size={17} /> Create task</button></div><section className="panel table-panel"><TaskTable tasks={tasks} onStatus={updateTaskStatus} onEscalate={escalateTask} /></section></div>}
+        {page === 'Messages' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Customer communication</p><h1>Messages</h1></div></div><div className="message-grid"><section className="panel message-compose"><div className="panel-heading"><div><h2>Send a message</h2><p>Only customers with recorded consent can receive messages</p></div></div><MessageForm customers={customers} onSubmit={submitMessage} /></section><section className="panel message-history"><div className="panel-heading"><div><h2>Delivery history</h2><p>Queued, sent and delivered messages</p></div></div><MessageList messages={messages} /></section></div></div>}
+        {page === 'Reports' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Management monitoring</p><h1>Reports</h1></div></div><section className="stats-grid"><Metric icon={CheckSquare} label="Open tasks" value={dashboard?.openTasks || 0} detail="Across all owners" color="blue" /><Metric icon={Clock3} label="Overdue" value={dashboard?.overdueTasks || 0} detail="Past due date" color="amber" /><Metric icon={Zap} label="Escalated" value={dashboard?.escalatedTasks || 0} detail="Needs attention" color="red" /><Metric icon={Users} label="Customers" value={dashboard?.customers || 0} detail="All profiles" color="green" /></section><div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><h2>Workload by owner</h2><p>Open tasks</p></div></div>{Object.entries(dashboard?.workload || {}).map(([name, count]) => <Workload key={name} name={name} count={count} percent={Math.min(100, count * 10)} />)}</section><section className="panel"><div className="panel-heading"><div><h2>Customers by segment</h2><p>Directory distribution</p></div></div>{Object.entries(dashboard?.segments || {}).map(([segment, count]) => <div className="segment-row" key={segment}><strong>{segment}</strong><span>{count}</span></div>)}</section></div></div>}
+        {page === 'Audit' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Accountability</p><h1>Audit log</h1></div></div><section className="panel table-panel"><AuditTable audit={audit} /></section></div>}
       </main>
 
       {modal && <div className="modal-backdrop" onMouseDown={() => setModal(null)}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">{modal === 'customer' ? 'New record' : 'New work item'}</p><h2>{modal === 'customer' ? 'Add customer' : 'Create task'}</h2></div><button className="icon-button" onClick={() => setModal(null)}><X size={18} /></button></div>{modal === 'customer' ? <CustomerForm onSubmit={submitCustomer} /> : <TaskForm customers={customers} onSubmit={submitTask} />}</div></div>}
@@ -280,8 +337,8 @@ function Workload({ name, count, percent }) {
   return <div className="workload-row"><div className="person"><div className="avatar small">{name.split(' ').map((n) => n[0]).join('')}</div><strong>{name}</strong></div><div className="bar"><i style={{ width: `${percent}%` }} /></div><span>{count} tasks</span></div>
 }
 
-function TaskTable({ tasks, onStatus }) {
-  return <div className="table-wrap"><table><thead><tr><th>Task</th><th>Customer</th><th>Owner</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>{tasks.map((task) => <tr key={task.id}><td><strong>{task.title}</strong><small>{task.priority} priority</small></td><td>{task.customerName}</td><td><div className="owner"><span>{task.owner.split(' ').map((n) => n[0]).join('')}</span>{task.owner}</div></td><td><div className="due"><CalendarDays size={14} />{task.dueDate}</div></td><td><select className="status-select" value={task.status} onChange={(e) => onStatus(task.id, e.target.value)}><option>To do</option><option>In progress</option><option>Blocked</option><option>Done</option></select></td><td><button className="row-menu"><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div>
+function TaskTable({ tasks, onStatus, onEscalate }) {
+  return <div className="table-wrap"><table><thead><tr><th>Task</th><th>Customer</th><th>Owner</th><th>Due date</th><th>Status</th><th>Escalation</th><th></th></tr></thead><tbody>{tasks.map((task) => <tr key={task.id}><td><strong>{task.title}</strong><small>{task.priority} priority</small></td><td>{task.customerName}</td><td><div className="owner"><span>{task.owner.split(' ').map((n) => n[0]).join('')}</span>{task.owner}</div></td><td><div className="due"><CalendarDays size={14} />{task.dueDate}</div></td><td><select className="status-select" value={task.status} onChange={(e) => onStatus(task.id, e.target.value)}><option>To do</option><option>In progress</option><option>Blocked</option><option>Done</option></select></td><td><button className="escalate-button" onClick={() => onEscalate(task.id)} disabled={task.status === 'Done'}>L{task.escalationLevel || 0}</button></td><td><button className="row-menu" aria-label="Task actions"><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div>
 }
 
 function CustomerTable({ customers }) {
@@ -289,11 +346,23 @@ function CustomerTable({ customers }) {
 }
 
 function CustomerForm({ onSubmit }) {
-  return <form onSubmit={onSubmit} className="form-grid"><label>Full name<input name="name" required placeholder="Customer name" /></label><label>Segment<select name="segment" required>{segments.map((item) => <option key={item}>{item}</option>)}</select></label><label>Email<input name="email" type="email" required placeholder="name@example.com" /></label><label>Phone<input name="phone" required placeholder="+254 ..." /></label><label>Lifecycle stage<select name="stage"><option>Lead</option><option>Active</option><option>At risk</option><option>Inactive</option></select></label><label>Owner<input name="owner" defaultValue="Sarah Kimani" /></label><div className="form-actions"><button type="button" className="secondary" onClick={() => document.querySelector('.modal-backdrop')?.click()}>Cancel</button><button className="primary">Add customer</button></div></form>
+  return <form onSubmit={onSubmit} className="form-grid"><label>Full name<input name="name" required placeholder="Customer name" /></label><label>Segment<select name="segment" required>{segments.map((item) => <option key={item}>{item}</option>)}</select></label><label>Email<input name="email" type="email" required placeholder="name@example.com" /></label><label>Phone<input name="phone" required placeholder="+254 ..." /></label><label>Lifecycle stage<select name="stage"><option>Lead</option><option>Active</option><option>At risk</option><option>Inactive</option></select></label><label>Owner<input name="owner" defaultValue="Sarah Kimani" /></label><fieldset className="consent-grid"><legend>Customer consent</legend><label><input type="checkbox" name="emailConsent" value="true" /> Email</label><label><input type="checkbox" name="smsConsent" value="true" /> SMS</label><label><input type="checkbox" name="whatsappConsent" value="true" /> WhatsApp</label></fieldset><div className="form-actions"><button type="button" className="secondary" onClick={() => document.querySelector('.modal-backdrop')?.click()}>Cancel</button><button className="primary">Add customer</button></div></form>
 }
 
 function TaskForm({ customers, onSubmit }) {
   return <form onSubmit={onSubmit} className="form-grid"><label className="full">Task title<input name="title" required placeholder="What needs to be done?" /></label><label>Customer<select name="customerId" required><option value="">Select customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label><label>Owner<input name="owner" defaultValue="Sarah Kimani" /></label><label>Due date<input name="dueDate" type="date" required /></label><label>Priority<select name="priority"><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select></label><div className="form-actions"><button type="button" className="secondary" onClick={() => document.querySelector('.modal-backdrop')?.click()}>Cancel</button><button className="primary">Create task</button></div></form>
+}
+
+function MessageForm({ customers, onSubmit }) {
+  return <form onSubmit={onSubmit} className="form-grid message-form"><label>Customer<select name="customerId" required><option value="">Select customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label><label>Channel<select name="channel" required><option>Email</option><option>SMS</option><option>WhatsApp</option></select></label><label className="full">Message<textarea name="body" required placeholder="Write the customer message..." /></label><div className="form-actions"><button className="primary">Queue message</button></div></form>
+}
+
+function MessageList({ messages }) {
+  return <div className="message-list">{messages.slice().reverse().map((message) => <article key={message.id}><div className="message-icon"><MessageSquare size={16} /></div><div><strong>{message.customerName}</strong><p>{message.body}</p><small>{message.channel} · {message.createdBy}</small></div><span className={`message-status ${message.status.toLowerCase()}`}>{message.deliveryStatus}</span></article>)}</div>
+}
+
+function AuditTable({ audit }) {
+  return <div className="table-wrap"><table><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead><tbody>{audit.map((entry) => <tr key={entry.id}><td>{new Date(entry.timestamp).toLocaleString()}</td><td><strong>{entry.actor}</strong><small>{entry.actorRole}</small></td><td>{entry.action}</td><td>{entry.entityType} · {entry.entityId}</td><td>{entry.details}</td></tr>)}</tbody></table></div>
 }
 
 export default App
