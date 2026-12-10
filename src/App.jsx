@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bell, CalendarDays,
   CheckCircle2, CheckSquare, Clock3, Eye, EyeOff, LayoutDashboard,
-  LoaderCircle, LogOut, MessageSquare, MoreHorizontal, Plus, Search,
+  LoaderCircle, LockKeyhole, LogOut, MessageSquare, MoreHorizontal, Plus, Search,
   ShieldCheck, Sparkles, Users, X, Zap,
 } from 'lucide-react'
 import './App.css'
@@ -105,30 +105,43 @@ function LoginPage({ onLogin }) {
       <section className="login-visual">
         <div className="login-brand"><div className="brand-mark">D</div><div><strong>DIS</strong><span>TCM</span></div></div>
         <div className="login-story">
-          <span className="story-pill"><Sparkles size={14} /> One workspace. Every relationship.</span>
-          <h1>Manage every customer journey with clarity.</h1>
-          <p>Bring customers, tasks, teams and follow-ups into one calm, connected workspace.</p>
+          <span className="story-pill"><Sparkles size={14} /> Built for focused teams</span>
+          <h1>Work flows better when everything connects.</h1>
+          <p>Customers, tasks and follow-ups come together in one beautifully simple workspace.</p>
           <div className="story-features">
-            <span><CheckCircle2 size={17} /> Live operational overview</span>
-            <span><CheckCircle2 size={17} /> Customer & task workflows</span>
-            <span><CheckCircle2 size={17} /> Secure team access</span>
+            <span><CheckCircle2 size={17} /> Clear priorities</span>
+            <span><CheckCircle2 size={17} /> Faster follow-ups</span>
+            <span><CheckCircle2 size={17} /> Secure access</span>
           </div>
         </div>
-        <div className="story-quote"><div className="quote-avatar">SK</div><div><strong>Sarah Kimani</strong><span>Department Manager</span></div><p>“The team finally has one source of truth.”</p></div>
+        <div className="login-preview" aria-hidden="true">
+          <div className="preview-top"><span /><span /><span /><small>DIS workspace</small></div>
+          <div className="preview-body">
+            <div className="preview-sidebar"><i /><i /><i /><i /></div>
+            <div className="preview-main">
+              <div className="preview-title"><div><strong>Good morning, Sarah</strong><small>Here’s what needs your attention</small></div><b>+ New task</b></div>
+              <div className="preview-metrics"><span><small>Open tasks</small><strong>12</strong></span><span><small>In progress</small><strong>08</strong></span><span><small>Completed</small><strong>24</strong></span></div>
+              <div className="preview-list"><div><i className="purple" /><span><strong>Prepare partnership proposal</strong><small>Safaricom Foundation</small></span><b>Today</b></div><div><i className="green" /><span><strong>Confirm apprenticeship placement</strong><small>Nairobi Tech Hub</small></span><b>Tomorrow</b></div></div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="login-panel">
+        <div className="login-panel-top"><span><LockKeyhole size={14} /> Secure workspace</span></div>
         <div className="login-card">
-          <div className="login-heading"><span>Welcome back</span><h2>Sign in to your workspace</h2><p>Use your organisation credentials to continue.</p></div>
+          <div className="login-heading"><div className="login-heading-icon"><ShieldCheck size={23} /></div><span>Welcome back</span><h2>Sign in to DIS TCM</h2><p>Enter your details to continue to your workspace.</p></div>
           <form onSubmit={submit}>
             <label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required autoComplete="email" /></label>
             <label>Password<div className="password-field"><input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" required autoComplete="current-password" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
             {error && <div className="auth-error"><AlertTriangle size={16} />{error}</div>}
             <button className="login-button" disabled={loading}>{loading ? <LoaderCircle className="spin" size={18} /> : <>Sign in <ArrowRight size={18} /></>}</button>
           </form>
-          <div className="demo-login"><div><ShieldCheck size={18} /><span><strong>Demo workspace</strong><small>Use the sample manager account</small></span></div><button type="button" onClick={fillDemo}>Fill credentials</button></div>
-          <p className="login-help">Secure access for authorised DIS team members.</p>
+          <div className="login-divider"><span>or explore the demo</span></div>
+          <button className="demo-login" type="button" onClick={fillDemo}><div><Sparkles size={18} /><span><strong>Use demo credentials</strong><small>Fill the sample manager account</small></span></div><ArrowRight size={17} /></button>
+          <p className="login-help">Protected by secure, encrypted session access.</p>
         </div>
+        <p className="login-footer">© 2026 Dynamic InduTechno Solutions</p>
       </section>
     </div>
   )
