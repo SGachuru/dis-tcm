@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bell, CalendarDays,
   CheckCircle2, CheckSquare, Clock3, Eye, EyeOff, LayoutDashboard,
@@ -27,14 +27,16 @@ async function apiRequest(token, path, options = {}) {
 }
 
 function App() {
-  const [auth, setAuth] = useState({ status: 'checking', token: '', user: null })
+  const [auth, setAuth] = useState(() => {
+    const token = localStorage.getItem('dis-tcm-token')
+    return token
+      ? { status: 'checking', token, user: null }
+      : { status: 'guest', token: '', user: null }
+  })
 
   useEffect(() => {
-    const token = localStorage.getItem('dis-tcm-token')
-    if (!token) {
-      setAuth({ status: 'guest', token: '', user: null })
-      return
-    }
+    if (auth.status !== 'checking') return
+    const token = auth.token
     fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } })
       .then((response) => {
         if (!response.ok) throw new Error('Invalid session')
@@ -45,7 +47,7 @@ function App() {
         localStorage.removeItem('dis-tcm-token')
         setAuth({ status: 'guest', token: '', user: null })
       })
-  }, [])
+  }, [auth.status, auth.token])
 
   async function login(email, password) {
     const response = await fetch('/api/auth/login', {
@@ -59,10 +61,10 @@ function App() {
     setAuth({ status: 'authenticated', token: body.token, user: body.user })
   }
 
-  function logout() {
+  const logout = useCallback(() => {
     localStorage.removeItem('dis-tcm-token')
     setAuth({ status: 'guest', token: '', user: null })
-  }
+  }, [])
 
   if (auth.status === 'checking') return <LoadingScreen />
   if (auth.status === 'guest') return <LoginPage onLogin={login} />
@@ -142,7 +144,7 @@ function Workspace({ token, user, onLogout }) {
   const [modal, setModal] = useState(null)
   const [loadError, setLoadError] = useState('')
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoadError('')
     try {
       const [dash, customerData, taskData] = await Promise.all([
@@ -157,9 +159,12 @@ function Workspace({ token, user, onLogout }) {
       if (error.message === 'SESSION_EXPIRED') onLogout()
       else setLoadError(error.message)
     }
-  }
+  }, [token, onLogout])
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    const timer = setTimeout(() => { void load() }, 0)
+    return () => clearTimeout(timer)
+  }, [load])
 
   useEffect(() => {
     const params = new URLSearchParams()
@@ -171,7 +176,7 @@ function Workspace({ token, user, onLogout }) {
         if (error.message === 'SESSION_EXPIRED') onLogout()
         else setLoadError(error.message)
       })
-  }, [search, segment])
+  }, [search, segment, token, onLogout])
 
   async function submitCustomer(event) {
     event.preventDefault()
