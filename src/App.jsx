@@ -103,7 +103,7 @@ function LoginPage({ onLogin }) {
   return (
     <div className="login-shell">
       <section className="login-visual">
-        <div className="login-brand"><div className="brand-mark">D</div><div><strong>DIS</strong><span>TCM</span></div></div>
+        <div className="login-brand"><img className="brand-mark" src="/dynamic-indutechno-seal.png" alt="Dynamic InduTechno Solutions seal" /><div><strong>DIS</strong><span>TCM</span></div></div>
         <div className="login-story">
           <span className="story-pill"><Sparkles size={14} /> Built for focused teams</span>
           <h1>Work flows better when everything connects.</h1>
@@ -232,7 +232,7 @@ function Workspace({ token, user, onLogout }) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">D</div><div><strong>DIS</strong><span>TCM</span></div></div>
+        <div className="brand"><img className="brand-mark" src="/dynamic-indutechno-seal.png" alt="Dynamic InduTechno Solutions seal" /><div><strong>DIS</strong><span>TCM</span></div></div>
         <nav>{[['Dashboard', LayoutDashboard], ['Customers', Users], ['Tasks', CheckSquare], ['Messages', MessageSquare], ['Reports', BarChart3]].map(([label, Icon]) => <button key={label} className={page === label ? 'active' : ''} onClick={() => navigate(label)}><Icon size={18} /><span>{label}</span></button>)}</nav>
         <div className="sidebar-footer"><div className="avatar">SK</div><div><strong>{user.name}</strong><span>{user.role}</span></div><button onClick={onLogout} aria-label="Sign out"><LogOut size={17} /></button></div>
       </aside>
