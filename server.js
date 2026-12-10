@@ -2,13 +2,21 @@ import express from 'express'
 import cors from 'cors'
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 
 const app = express()
 const port = process.env.PORT || 3001
 const dataFile = path.join(process.cwd(), 'data', 'tcm.json')
+const sessionDuration = 24 * 60 * 60 * 1000
 
 app.use(cors())
 app.use(express.json())
+
+function passwordHash(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString('hex')
+}
+
+const demoSalt = 'dis-tcm-demo-salt'
 
 const seed = {
   customers: [
@@ -24,6 +32,17 @@ const seed = {
     { id: 'TSK-104', title: 'Schedule curriculum review', customerId: 'CUS-004', customerName: 'Dr. James Njoroge', owner: 'Sarah Kimani', status: 'Done', priority: 'Medium', dueDate: '2026-12-08', escalationLevel: 0 },
   ],
   messages: [],
+  users: [
+    {
+      id: 'USR-001',
+      name: 'Sarah Kimani',
+      email: 'admin@dis.co.ke',
+      role: 'Department Manager',
+      passwordSalt: demoSalt,
+      passwordHash: passwordHash('Admin123!', demoSalt),
+    },
+  ],
+  sessions: [],
 }
 
 function readData() {
@@ -31,14 +50,74 @@ function readData() {
     fs.mkdirSync(path.dirname(dataFile), { recursive: true })
     fs.writeFileSync(dataFile, JSON.stringify(seed, null, 2))
   }
-  return JSON.parse(fs.readFileSync(dataFile, 'utf8'))
+  const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'))
+  let changed = false
+  if (!data.users) {
+    data.users = seed.users
+    changed = true
+  }
+  if (!data.sessions) {
+    data.sessions = []
+    changed = true
+  }
+  if (!data.messages) {
+    data.messages = []
+    changed = true
+  }
+  if (changed) writeData(data)
+  return data
 }
 
 function writeData(data) {
   fs.writeFileSync(dataFile, JSON.stringify(data, null, 2))
 }
 
-app.get('/api/dashboard', (_, res) => {
+function authenticate(req, res, next) {
+  const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+  if (!token) return res.status(401).json({ error: 'Authentication required.' })
+
+  const data = readData()
+  const session = data.sessions.find((item) => item.token === token)
+  if (!session || session.expiresAt < Date.now()) {
+    return res.status(401).json({ error: 'Your session has expired.' })
+  }
+  const user = data.users.find((item) => item.id === session.userId)
+  if (!user) return res.status(401).json({ error: 'User account not found.' })
+
+  req.user = { id: user.id, name: user.name, email: user.email, role: user.role }
+  next()
+}
+
+app.post('/api/auth/login', (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase()
+  const password = String(req.body.password || '')
+  const data = readData()
+  const user = data.users.find((item) => item.email.toLowerCase() === email)
+  if (!user || passwordHash(password, user.passwordSalt) !== user.passwordHash) {
+    return res.status(401).json({ error: 'Invalid email or password.' })
+  }
+
+  const token = crypto.randomBytes(32).toString('hex')
+  data.sessions.push({ token, userId: user.id, expiresAt: Date.now() + sessionDuration })
+  data.sessions = data.sessions.filter((session) => session.expiresAt > Date.now())
+  writeData(data)
+  res.json({
+    token,
+    user: { id: user.id, name: user.name, email: user.email, role: user.role },
+  })
+})
+
+app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: req.user }))
+
+app.post('/api/auth/logout', authenticate, (req, res) => {
+  const token = req.headers.authorization?.replace(/^Bearer\s+/i, '')
+  const data = readData()
+  data.sessions = data.sessions.filter((session) => session.token !== token)
+  writeData(data)
+  res.status(204).end()
+})
+
+app.get('/api/dashboard', authenticate, (_, res) => {
   const data = readData()
   const open = data.tasks.filter((task) => task.status !== 'Done')
   res.json({
@@ -50,7 +129,7 @@ app.get('/api/dashboard', (_, res) => {
   })
 })
 
-app.get('/api/customers', (req, res) => {
+app.get('/api/customers', authenticate, (req, res) => {
   const data = readData()
   const search = (req.query.search || '').toLowerCase()
   const segment = req.query.segment
@@ -61,7 +140,7 @@ app.get('/api/customers', (req, res) => {
   res.json(customers)
 })
 
-app.post('/api/customers', (req, res) => {
+app.post('/api/customers', authenticate, (req, res) => {
   const data = readData()
   const existing = data.customers.find((customer) =>
     customer.email?.toLowerCase() === req.body.email?.toLowerCase() ||
@@ -83,9 +162,9 @@ app.post('/api/customers', (req, res) => {
   res.status(201).json(customer)
 })
 
-app.get('/api/tasks', (_, res) => res.json(readData().tasks))
+app.get('/api/tasks', authenticate, (_, res) => res.json(readData().tasks))
 
-app.post('/api/tasks', (req, res) => {
+app.post('/api/tasks', authenticate, (req, res) => {
   const data = readData()
   const customer = data.customers.find((item) => item.id === req.body.customerId)
   const task = {
@@ -104,7 +183,7 @@ app.post('/api/tasks', (req, res) => {
   res.status(201).json(task)
 })
 
-app.patch('/api/tasks/:id', (req, res) => {
+app.patch('/api/tasks/:id', authenticate, (req, res) => {
   const data = readData()
   const index = data.tasks.findIndex((task) => task.id === req.params.id)
   if (index === -1) return res.status(404).json({ error: 'Task not found.' })

@@ -1,14 +1,138 @@
 import { useEffect, useState } from 'react'
 import {
-  LayoutDashboard, Users, CheckSquare, MessageSquare, BarChart3,
-  Search, Bell, Plus, MoreHorizontal, ArrowUpRight,
-  Clock3, AlertTriangle, Zap, CalendarDays, X,
+  AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bell, CalendarDays,
+  CheckCircle2, CheckSquare, Clock3, Eye, EyeOff, LayoutDashboard,
+  LoaderCircle, LogOut, MessageSquare, MoreHorizontal, Plus, Search,
+  ShieldCheck, Sparkles, Users, X, Zap,
 } from 'lucide-react'
 import './App.css'
 
 const segments = ['Student / Scholar', 'Corporate / Industry', 'Mentor / Faculty', 'Field Agent', 'Donor / Funder', 'Creator / Studio']
 
+async function apiRequest(token, path, options = {}) {
+  const response = await fetch(`/api${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...options.headers,
+    },
+  })
+  if (response.status === 401) throw new Error('SESSION_EXPIRED')
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new Error(body.error || 'Something went wrong.')
+  }
+  return response.status === 204 ? null : response.json()
+}
+
 function App() {
+  const [auth, setAuth] = useState({ status: 'checking', token: '', user: null })
+
+  useEffect(() => {
+    const token = localStorage.getItem('dis-tcm-token')
+    if (!token) {
+      setAuth({ status: 'guest', token: '', user: null })
+      return
+    }
+    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => {
+        if (!response.ok) throw new Error('Invalid session')
+        return response.json()
+      })
+      .then(({ user }) => setAuth({ status: 'authenticated', token, user }))
+      .catch(() => {
+        localStorage.removeItem('dis-tcm-token')
+        setAuth({ status: 'guest', token: '', user: null })
+      })
+  }, [])
+
+  async function login(email, password) {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    })
+    const body = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(body.error || 'Unable to sign in.')
+    localStorage.setItem('dis-tcm-token', body.token)
+    setAuth({ status: 'authenticated', token: body.token, user: body.user })
+  }
+
+  function logout() {
+    localStorage.removeItem('dis-tcm-token')
+    setAuth({ status: 'guest', token: '', user: null })
+  }
+
+  if (auth.status === 'checking') return <LoadingScreen />
+  if (auth.status === 'guest') return <LoginPage onLogin={login} />
+  return <Workspace token={auth.token} user={auth.user} onLogout={logout} />
+}
+
+function LoadingScreen() {
+  return <div className="loading-screen"><LoaderCircle className="spin" size={28} /><span>Opening your workspace...</span></div>
+}
+
+function LoginPage({ onLogin }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      await onLogin(email, password)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function fillDemo() {
+    setEmail('admin@dis.co.ke')
+    setPassword('Admin123!')
+  }
+
+  return (
+    <div className="login-shell">
+      <section className="login-visual">
+        <div className="login-brand"><div className="brand-mark">D</div><div><strong>DIS</strong><span>TCM</span></div></div>
+        <div className="login-story">
+          <span className="story-pill"><Sparkles size={14} /> One workspace. Every relationship.</span>
+          <h1>Manage every customer journey with clarity.</h1>
+          <p>Bring customers, tasks, teams and follow-ups into one calm, connected workspace.</p>
+          <div className="story-features">
+            <span><CheckCircle2 size={17} /> Live operational overview</span>
+            <span><CheckCircle2 size={17} /> Customer & task workflows</span>
+            <span><CheckCircle2 size={17} /> Secure team access</span>
+          </div>
+        </div>
+        <div className="story-quote"><div className="quote-avatar">SK</div><div><strong>Sarah Kimani</strong><span>Department Manager</span></div><p>“The team finally has one source of truth.”</p></div>
+      </section>
+
+      <section className="login-panel">
+        <div className="login-card">
+          <div className="login-heading"><span>Welcome back</span><h2>Sign in to your workspace</h2><p>Use your organisation credentials to continue.</p></div>
+          <form onSubmit={submit}>
+            <label>Email address<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required autoComplete="email" /></label>
+            <label>Password<div className="password-field"><input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" required autoComplete="current-password" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
+            {error && <div className="auth-error"><AlertTriangle size={16} />{error}</div>}
+            <button className="login-button" disabled={loading}>{loading ? <LoaderCircle className="spin" size={18} /> : <>Sign in <ArrowRight size={18} /></>}</button>
+          </form>
+          <div className="demo-login"><div><ShieldCheck size={18} /><span><strong>Demo workspace</strong><small>Use the sample manager account</small></span></div><button type="button" onClick={fillDemo}>Fill credentials</button></div>
+          <p className="login-help">Secure access for authorised DIS team members.</p>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function Workspace({ token, user, onLogout }) {
   const [page, setPage] = useState('Dashboard')
   const [dashboard, setDashboard] = useState(null)
   const [customers, setCustomers] = useState([])
@@ -16,168 +140,116 @@ function App() {
   const [search, setSearch] = useState('')
   const [segment, setSegment] = useState('')
   const [modal, setModal] = useState(null)
+  const [loadError, setLoadError] = useState('')
 
   async function load() {
-    const [dash, customerData, taskData] = await Promise.all([
-      fetch('/api/dashboard').then((r) => r.json()),
-      fetch('/api/customers').then((r) => r.json()),
-      fetch('/api/tasks').then((r) => r.json()),
-    ])
-    setDashboard(dash)
-    setCustomers(customerData)
-    setTasks(taskData)
-  }
-
-  useEffect(() => {
-    void load()
-  }, [])
-
-  async function submitCustomer(event) {
-    event.preventEvent?.()
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const body = Object.fromEntries(form)
-    const response = await fetch('/api/customers', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!response.ok) {
-      alert((await response.json()).error)
-      return
+    setLoadError('')
+    try {
+      const [dash, customerData, taskData] = await Promise.all([
+        apiRequest(token, '/dashboard'),
+        apiRequest(token, '/customers'),
+        apiRequest(token, '/tasks'),
+      ])
+      setDashboard(dash)
+      setCustomers(customerData)
+      setTasks(taskData)
+    } catch (error) {
+      if (error.message === 'SESSION_EXPIRED') onLogout()
+      else setLoadError(error.message)
     }
-    setModal(null)
-    load()
   }
 
-  async function submitTask(event) {
-    event.preventDefault()
-    const body = Object.fromEntries(new FormData(event.currentTarget))
-    await fetch('/api/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    setModal(null)
-    load()
-  }
-
-  async function updateTaskStatus(taskId, status) {
-    await fetch(`/api/tasks/${taskId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    })
-    load()
-  }
+  useEffect(() => { void load() }, [])
 
   useEffect(() => {
     const params = new URLSearchParams()
     if (search) params.set('search', search)
     if (segment) params.set('segment', segment)
-    fetch(`/api/customers?${params}`).then((r) => r.json()).then(setCustomers)
+    apiRequest(token, `/customers?${params}`)
+      .then(setCustomers)
+      .catch((error) => {
+        if (error.message === 'SESSION_EXPIRED') onLogout()
+        else setLoadError(error.message)
+      })
   }, [search, segment])
+
+  async function submitCustomer(event) {
+    event.preventDefault()
+    const body = Object.fromEntries(new FormData(event.currentTarget))
+    try {
+      await apiRequest(token, '/customers', { method: 'POST', body: JSON.stringify(body) })
+      setModal(null)
+      await load()
+    } catch (error) {
+      alert(error.message)
+    }
+  }
+
+  async function submitTask(event) {
+    event.preventDefault()
+    const body = Object.fromEntries(new FormData(event.currentTarget))
+    try {
+      await apiRequest(token, '/tasks', { method: 'POST', body: JSON.stringify(body) })
+      setModal(null)
+      await load()
+    } catch (error) {
+      alert(error.message)
+    }
+  }
+
+  async function updateTaskStatus(taskId, status) {
+    try {
+      await apiRequest(token, `/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify({ status }) })
+      await load()
+    } catch (error) {
+      alert(error.message)
+    }
+  }
+
+  function navigate(label) {
+    setPage(label)
+    if (label === 'Customers') setSearch('')
+  }
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">D</div>
-          <div><strong>DIS</strong><span>TCM</span></div>
-        </div>
-        <nav>
-          {[['Dashboard', LayoutDashboard], ['Customers', Users], ['Tasks', CheckSquare], ['Messages', MessageSquare], ['Reports', BarChart3]].map(([label, Icon]) => (
-            <button key={label} className={page === label ? 'active' : ''} onClick={() => setPage(label)}>
-              <Icon size={18} /><span>{label}</span>
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-footer">
-          <div className="avatar">SK</div>
-          <div><strong>Sarah Kimani</strong><span>Department Manager</span></div>
-          <MoreHorizontal size={17} />
-        </div>
+        <div className="brand"><div className="brand-mark">D</div><div><strong>DIS</strong><span>TCM</span></div></div>
+        <nav>{[['Dashboard', LayoutDashboard], ['Customers', Users], ['Tasks', CheckSquare], ['Messages', MessageSquare], ['Reports', BarChart3]].map(([label, Icon]) => <button key={label} className={page === label ? 'active' : ''} onClick={() => navigate(label)}><Icon size={18} /><span>{label}</span></button>)}</nav>
+        <div className="sidebar-footer"><div className="avatar">SK</div><div><strong>{user.name}</strong><span>{user.role}</span></div><button onClick={onLogout} aria-label="Sign out"><LogOut size={17} /></button></div>
       </aside>
 
       <main>
         <header className="topbar">
-          <div className="global-search"><Search size={17} /><input aria-label="Search" placeholder="Search customers, tasks..." /></div>
-          <button className="icon-button" aria-label="Notifications"><Bell size={19} /><i /></button>
+          <div className="global-search"><Search size={17} /><input aria-label="Search" value={search} onChange={(e) => { setSearch(e.target.value); if (e.target.value) setPage('Customers') }} placeholder="Search customers, tasks..." /></div>
+          <div className="topbar-actions"><button className="icon-button" aria-label="Notifications"><Bell size={19} /><i /></button><div className="topbar-user"><span>{user.name.split(' ').map((name) => name[0]).join('').slice(0, 2)}</span><div><strong>{user.name}</strong><small>{user.role}</small></div></div></div>
         </header>
+
+        {loadError && <div className="load-error"><AlertTriangle size={16} />{loadError}<button onClick={load}>Try again</button></div>}
 
         {page === 'Dashboard' && dashboard && (
           <div className="content">
-            <div className="page-heading">
-              <div><p className="eyebrow">Tuesday, 9 December</p><h1>Good morning, Sarah</h1></div>
-              <button className="primary" onClick={() => setModal('task')}><Plus size={17} /> Create task</button>
-            </div>
-
+            <div className="page-heading"><div><p className="eyebrow">Tuesday, 9 December</p><h1>Good morning, {user.name.split(' ')[0]}</h1></div><button className="primary" onClick={() => setModal('task')}><Plus size={17} /> Create task</button></div>
             <section className="stats-grid">
               <Metric icon={CheckSquare} label="Open tasks" value={dashboard.openTasks} detail="+2 from yesterday" color="blue" />
               <Metric icon={Clock3} label="Overdue" value={dashboard.overdueTasks} detail="Needs attention" color="amber" />
               <Metric icon={Zap} label="Escalated" value={dashboard.escalatedTasks} detail="Across 3 departments" color="red" />
               <Metric icon={Users} label="Customers" value={dashboard.customers} detail="Active records" color="green" />
             </section>
-
             <div className="dashboard-grid">
-              <section className="panel workload-panel">
-                <div className="panel-heading"><div><h2>Team workload</h2><p>Tasks assigned this week</p></div><button>View report <ArrowUpRight size={14} /></button></div>
-                <Workload name="Sarah Kimani" count={8} percent={80} />
-                <Workload name="David Otieno" count={6} percent={60} />
-                <Workload name="Grace Wanjiru" count={5} percent={50} />
-              </section>
-              <section className="panel attention-panel">
-                <div className="panel-heading"><div><h2>Needs attention</h2><p>Overdue and escalated tasks</p></div><span className="badge">{dashboard.escalatedTasks}</span></div>
-                {tasks.filter((task) => task.escalationLevel > 0).map((task) => (
-                  <div className="attention-row" key={task.id}>
-                    <div className="attention-icon"><AlertTriangle size={16} /></div>
-                    <div><strong>{task.title}</strong><span>{task.customerName} · {task.owner}</span></div>
-                    <div className="level">L{task.escalationLevel}</div>
-                  </div>
-                ))}
-              </section>
+              <section className="panel workload-panel"><div className="panel-heading"><div><h2>Team workload</h2><p>Tasks assigned this week</p></div><button>View report <ArrowUpRight size={14} /></button></div><Workload name="Sarah Kimani" count={8} percent={80} /><Workload name="David Otieno" count={6} percent={60} /><Workload name="Grace Wanjiru" count={5} percent={50} /></section>
+              <section className="panel attention-panel"><div className="panel-heading"><div><h2>Needs attention</h2><p>Overdue and escalated tasks</p></div><span className="badge">{dashboard.escalatedTasks}</span></div>{tasks.filter((task) => task.escalationLevel > 0).map((task) => <div className="attention-row" key={task.id}><div className="attention-icon"><AlertTriangle size={16} /></div><div><strong>{task.title}</strong><span>{task.customerName} · {task.owner}</span></div><div className="level">L{task.escalationLevel}</div></div>)}</section>
             </div>
-
-            <section className="panel recent-panel">
-              <div className="panel-heading"><div><h2>Recent tasks</h2><p>Latest work across the organisation</p></div><button onClick={() => setPage('Tasks')}>View all <ArrowUpRight size={14} /></button></div>
-              <TaskTable tasks={tasks.slice(0, 5)} onStatus={updateTaskStatus} />
-            </section>
+            <section className="panel recent-panel"><div className="panel-heading"><div><h2>Recent tasks</h2><p>Latest work across the organisation</p></div><button onClick={() => setPage('Tasks')}>View all <ArrowUpRight size={14} /></button></div><TaskTable tasks={tasks.slice(0, 5)} onStatus={updateTaskStatus} /></section>
           </div>
         )}
 
-        {page === 'Customers' && (
-          <div className="content">
-            <div className="page-heading"><div><p className="eyebrow">Directory</p><h1>Customers</h1></div><button className="primary" onClick={() => setModal('customer')}><Plus size={17} /> Add customer</button></div>
-            <div className="toolbar">
-              <div className="table-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or phone" /></div>
-              <select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">All segments</option>{segments.map((item) => <option key={item}>{item}</option>)}</select>
-            </div>
-            <section className="panel table-panel">
-              <CustomerTable customers={customers} />
-            </section>
-          </div>
-        )}
-
-        {page === 'Tasks' && (
-          <div className="content">
-            <div className="page-heading"><div><p className="eyebrow">Operations</p><h1>Tasks</h1></div><button className="primary" onClick={() => setModal('task')}><Plus size={17} /> Create task</button></div>
-            <section className="panel table-panel"><TaskTable tasks={tasks} onStatus={updateTaskStatus} /></section>
-          </div>
-        )}
-
-        {['Messages', 'Reports'].includes(page) && (
-          <div className="content placeholder"><div className="placeholder-icon">{page === 'Messages' ? <MessageSquare /> : <BarChart3 />}</div><h1>{page}</h1><p>This module will be available in the next Phase 1 delivery.</p></div>
-        )}
+        {page === 'Customers' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Directory</p><h1>Customers</h1></div><button className="primary" onClick={() => setModal('customer')}><Plus size={17} /> Add customer</button></div><div className="toolbar"><div className="table-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or phone" /></div><select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">All segments</option>{segments.map((item) => <option key={item}>{item}</option>)}</select></div><section className="panel table-panel"><CustomerTable customers={customers} /></section></div>}
+        {page === 'Tasks' && <div className="content"><div className="page-heading"><div><p className="eyebrow">Operations</p><h1>Tasks</h1></div><button className="primary" onClick={() => setModal('task')}><Plus size={17} /> Create task</button></div><section className="panel table-panel"><TaskTable tasks={tasks} onStatus={updateTaskStatus} /></section></div>}
+        {['Messages', 'Reports'].includes(page) && <div className="content placeholder"><div className="placeholder-icon">{page === 'Messages' ? <MessageSquare /> : <BarChart3 />}</div><h1>{page}</h1><p>This module is ready for the next Phase 1 delivery.</p></div>}
       </main>
 
-      {modal && (
-        <div className="modal-backdrop" onMouseDown={() => setModal(null)}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="modal-heading"><div><p className="eyebrow">{modal === 'customer' ? 'New record' : 'New work item'}</p><h2>{modal === 'customer' ? 'Add customer' : 'Create task'}</h2></div><button className="icon-button" onClick={() => setModal(null)}><X size={18} /></button></div>
-            {modal === 'customer' ? <CustomerForm onSubmit={submitCustomer} /> : <TaskForm customers={customers} onSubmit={submitTask} />}
-          </div>
-        </div>
-      )}
+      {modal && <div className="modal-backdrop" onMouseDown={() => setModal(null)}><div className="modal" onMouseDown={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">{modal === 'customer' ? 'New record' : 'New work item'}</p><h2>{modal === 'customer' ? 'Add customer' : 'Create task'}</h2></div><button className="icon-button" onClick={() => setModal(null)}><X size={18} /></button></div>{modal === 'customer' ? <CustomerForm onSubmit={submitCustomer} /> : <TaskForm customers={customers} onSubmit={submitTask} />}</div></div>}
     </div>
   )
 }
@@ -191,15 +263,11 @@ function Workload({ name, count, percent }) {
 }
 
 function TaskTable({ tasks, onStatus }) {
-  return <div className="table-wrap"><table><thead><tr><th>Task</th><th>Customer</th><th>Owner</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>
-    {tasks.map((task) => <tr key={task.id}><td><strong>{task.title}</strong><small>{task.priority} priority</small></td><td>{task.customerName}</td><td><div className="owner"><span>{task.owner.split(' ').map((n) => n[0]).join('')}</span>{task.owner}</div></td><td><div className="due"><CalendarDays size={14} />{task.dueDate}</div></td><td><select className="status-select" value={task.status} onChange={(e) => onStatus(task.id, e.target.value)}><option>To do</option><option>In progress</option><option>Blocked</option><option>Done</option></select></td><td><button className="row-menu"><MoreHorizontal size={17} /></button></td></tr>)}
-  </tbody></table></div>
+  return <div className="table-wrap"><table><thead><tr><th>Task</th><th>Customer</th><th>Owner</th><th>Due date</th><th>Status</th><th></th></tr></thead><tbody>{tasks.map((task) => <tr key={task.id}><td><strong>{task.title}</strong><small>{task.priority} priority</small></td><td>{task.customerName}</td><td><div className="owner"><span>{task.owner.split(' ').map((n) => n[0]).join('')}</span>{task.owner}</div></td><td><div className="due"><CalendarDays size={14} />{task.dueDate}</div></td><td><select className="status-select" value={task.status} onChange={(e) => onStatus(task.id, e.target.value)}><option>To do</option><option>In progress</option><option>Blocked</option><option>Done</option></select></td><td><button className="row-menu"><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div>
 }
 
 function CustomerTable({ customers }) {
-  return <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Segment</th><th>Stage</th><th>Owner</th><th>Contact</th><th></th></tr></thead><tbody>
-    {customers.map((customer) => <tr key={customer.id}><td><div className="customer-name"><div className="avatar small">{customer.name.split(' ').map((n) => n[0]).slice(0, 2).join('')}</div><div><strong>{customer.name}</strong><small>{customer.id}</small></div></div></td><td>{customer.segment}</td><td><span className={`stage ${customer.stage.toLowerCase().replaceAll(' ', '-')}`}>{customer.stage}</span></td><td>{customer.owner}</td><td><small className="contact">{customer.email}<br />{customer.phone}</small></td><td><button className="row-menu"><MoreHorizontal size={17} /></button></td></tr>)}
-  </tbody></table></div>
+  return <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Segment</th><th>Stage</th><th>Owner</th><th>Contact</th><th></th></tr></thead><tbody>{customers.map((customer) => <tr key={customer.id}><td><div className="customer-name"><div className="avatar small">{customer.name.split(' ').map((n) => n[0]).slice(0, 2).join('')}</div><div><strong>{customer.name}</strong><small>{customer.id}</small></div></div></td><td>{customer.segment}</td><td><span className={`stage ${customer.stage.toLowerCase().replaceAll(' ', '-')}`}>{customer.stage}</span></td><td>{customer.owner}</td><td><small className="contact">{customer.email}<br />{customer.phone}</small></td><td><button className="row-menu"><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div>
 }
 
 function CustomerForm({ onSubmit }) {
